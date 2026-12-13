@@ -27,7 +27,7 @@ export async function POST(request: Request) {
       temperature: 0.25,
       response_format: { type: "json_object" },
       messages: [{ role: "system", content: rubric }, { role: "user", content: idea }],
-      max_tokens: 700,
+      max_tokens: 1800,
     });
     const raw = response.choices[0]?.message?.content;
     if (!raw) throw new Error("No review returned.");
@@ -52,7 +52,9 @@ export async function POST(request: Request) {
     );
     const grade = score >= 90 ? "A" : score >= 80 ? "B" : score >= 70 ? "C" : score >= 60 ? "D" : "F";
     return NextResponse.json({ ...result, score, grade, dimensions });
-  } catch {
-    return NextResponse.json({ error: "The AI evaluator could not complete the review. Please try again." }, { status: 500 });
+  } catch (error) {
+    console.error("[api/grade] Evaluation failed:", error);
+    const detail = error instanceof Error ? error.message.slice(0, 220) : "Unknown server error";
+    return NextResponse.json({ error: `Evaluation failed: ${detail}` }, { status: 500 });
   }
 }
