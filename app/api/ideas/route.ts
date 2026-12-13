@@ -38,7 +38,7 @@ export async function POST(request: Request) {
       messages: [
         { role: "system", content: `You are an experienced FDM product designer and MakerWorld opportunity researcher. Generate 6 genuinely distinct, specific, buildable 3D-print ideas. Avoid generic filler and copying existing models. Prioritize clear utility, a clever mechanism or customization angle, compact printing, low part count, and a strong demonstration/photo. Consider FDM limits: overhangs, tolerances, bridges, bed size, support removal, strength and material. Use trend sample only as weak directional context; it is a snapshot, not proof of demand. If missing, say nothing about trends. Each idea: title, category, concept, target_user, differentiator, effort ("Easy"|"Medium"|"Hard"), dimensions object with usefulness, audience, originality, printability, effort and makerworld_fit each scored 0-10; score_reason; build_steps (3-5 actionable steps). Compute score from dimensions using usefulness 20%, audience 15%, originality 20%, printability 20%, effort 10%, MakerWorld fit 15%. Generic ideas without a clear twist should score below 70. Return JSON { "ideas": [...] }. Focus: ${focus || "surprising useful everyday FDM projects"}.` },
         { role: "user", content: `MakerWorld trending snapshot (weak context only, not proof of demand):\n${trendContext}` },
-      ], max_tokens: 1800,
+      ], max_tokens: 4200,
     });
     const raw = response.choices[0]?.message?.content;
     if (!raw) throw new Error("No ideas returned.");
@@ -57,7 +57,9 @@ export async function POST(request: Request) {
       return { ...idea, dimensions, score };
     }) : [];
     return NextResponse.json({ ideas, trendContextUsed: trendContext !== "No live trend sample is available. Do not imply these ideas are trending." });
-  } catch {
-    return NextResponse.json({ error: "The idea generator could not complete this request. Try again." }, { status: 500 });
+  } catch (error) {
+    console.error("[api/ideas] Generation failed:", error);
+    const detail = error instanceof Error ? error.message.slice(0, 220) : "Unknown server error";
+    return NextResponse.json({ error: `Idea generation failed: ${detail}` }, { status: 500 });
   }
 }
