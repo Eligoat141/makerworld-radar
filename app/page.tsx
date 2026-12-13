@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 type Stage = "Idea" | "Modeling" | "Test Printing" | "Published";
 type Build = { id: number; name: string; reason: string; stage: Stage };
 type Idea = { name: string; category: string; score: number; reason: string; effort: string };
+type LiveModel = { id?: string | number; title?: string; url?: string; cover?: string; likes?: number; downloads?: number; creator?: { name?: string; handle?: string } };
 
 const stages: Stage[] = ["Idea", "Modeling", "Test Printing", "Published"];
 const starterIdeas: Idea[] = [
@@ -32,6 +33,11 @@ export default function Home() {
   const [message, setMessage] = useState("");
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("All");
+  const [liveModels, setLiveModels] = useState<LiveModel[]>([]);
+  const [radarLoading, setRadarLoading] = useState(false);
+  const [radarError, setRadarError] = useState("");
+  const [radarConnected, setRadarConnected] = useState(false);
+  const [radarFetchedAt, setRadarFetchedAt] = useState("");
 
   useEffect(() => {
     const savedTheme = window.localStorage.getItem("mw-theme");
@@ -69,6 +75,24 @@ export default function Home() {
     setIdea("");
     setMessage("Saved to your build queue. Your queue stays saved on this device.");
     setFeedback("");
+  }
+
+  async function loadLiveRadar() {
+    setRadarLoading(true);
+    setRadarError("");
+    try {
+      const response = await fetch("/api/radar", { cache: "no-store" });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Live trend data is not available.");
+      setLiveModels(Array.isArray(data.models) ? data.models : []);
+      setRadarConnected(true);
+      setRadarFetchedAt(data.fetchedAt || "");
+    } catch (error) {
+      setRadarConnected(false);
+      setRadarError(error instanceof Error ? error.message : "Could not load live MakerWorld trends.");
+    } finally {
+      setRadarLoading(false);
+    }
   }
 
   async function gradeIdea() {
@@ -152,14 +176,16 @@ export default function Home() {
           <Stat label="Ideas to explore" value={String(starterIdeas.length).padStart(2, "0")} detail="Curated starter concepts" />
           <Stat label="In your pipeline" value={String(queue.length).padStart(2, "0")} detail="Projects you're tracking" />
           <Stat label="Published designs" value={String(published).padStart(2, "0")} detail="Completed in your queue" />
-          <Stat label="Trend connection" value="Not linked" detail="Live MakerWorld data unavailable" />
+          <Stat label="Trend connection" value={radarConnected ? "Connected" : "Not linked"} detail={radarConnected ? "Live trending feed loaded" : "Needs a data-provider key"} />
         </section>
 
         <section className="section-block">
           <div className="section-heading">
-            <div><div className="eyebrow">DISCOVER</div><h2>Opportunity radar</h2><p>Starter concepts to explore. Use the AI grader to pressure-test an idea before you commit time to it.</p></div>
-            <span className="demo-tag"><span /> SAMPLE IDEAS</span>
+            <div><div className="eyebrow">DISCOVER</div><h2>Opportunity radar</h2><p>Explore live MakerWorld activity when connected, then use the AI grader to evaluate your own concepts.</p></div>
+            <button className="button button-secondary" onClick={loadLiveRadar} disabled={radarLoading}>{radarLoading ? "Checking…" : radarConnected ? "↻ Refresh live trends" : "Connect live trends"}</button>
           </div>
+          {radarError && <div className="radar-setup"><b>Live trends aren't connected yet.</b><p>{radarError}</p><small>An adult can help set up the data-provider account and add its API key to Vercel as MAKERWORLD_DATA_API_KEY. Never paste the key into this website or chat.</small></div>}
+          {radarConnected && <div className="live-section"><div className="live-heading"><div><span className="live-dot" /> LIVE MAKERWORLD TRENDING FEED</div><small>{radarFetchedAt ? "Fetched " + new Date(radarFetchedAt).toLocaleString() : "Latest feed"}</small></div><div className="idea-grid">{liveModels.map((model) => <article className="idea-card live-card" key={String(model.id ?? model.url ?? model.title)}>{model.cover && <img className="model-cover" src={model.cover} alt="" loading="lazy" />}<div className="idea-card-top"><span className="category-label">MAKERWORLD TRENDING</span><span className="effort-tag">{model.creator?.name || model.creator?.handle || "Maker"}</span></div><h3>{model.title || "Untitled model"}</h3><div className="live-metrics"><span>♥ {Number(model.likes || 0).toLocaleString()} likes</span><span>↓ {Number(model.downloads || 0).toLocaleString()} downloads</span></div><div className="idea-card-bottom"><button onClick={() => addIdea(model.title || "MakerWorld model", "Saved from live MakerWorld trending feed")} className="text-action">Add to queue ＋</button>{model.url && <a className="text-action" href={model.url} target="_blank" rel="noreferrer">View model ↗</a>}</div></article>)}</div>{liveModels.length === 0 && <p className="disclaimer">The feed connected, but no models were returned.</p>}</div>}
           <div className="filter-row">
             <label className="search-box"><span>⌕</span><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search ideas, categories…" /></label>
             <select className="category-select" value={category} onChange={(e) => setCategory(e.target.value)} aria-label="Filter by category">
@@ -174,7 +200,7 @@ export default function Home() {
             </article>)}
             {filteredIdeas.length === 0 && <div className="empty-state">No ideas match that search. Try another keyword or choose All categories.</div>}
           </div>
-          <p className="disclaimer">These are illustrative starter ideas, not live MakerWorld trends or verified popularity scores. The number is an editorial exploration prompt, not a prediction.</p>
+          <div className="section-heading sample-heading"><div><div className="eyebrow">IDEA STARTERS</div><h2>Explore concepts</h2><p>Illustrative prompts for your next design. These are not popularity rankings.</p></div><span className="demo-tag">SAMPLE IDEAS</span></div>
         </section>
       </>}
 
