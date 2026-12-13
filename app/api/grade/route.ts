@@ -1,20 +1,21 @@
 import { NextResponse } from "next/server";
 import { getOpenAI } from "@/lib/openai";
 
+const keys = ["usefulness", "audience", "originality", "printability", "effort", "makerworld_fit"] as const;
 const rubric = `
-You are a demanding but constructive product reviewer for MakerWorld-style FDM 3D-printable designs.
-Judge the IDEA as a real project, not as a pitch. Never inflate scores to be encouraging.
-Score each dimension from 0 to 10:
-- usefulness: clear problem and practical value
-- audience: identifiable group of people likely to want it
-- originality: meaningful differentiation, not merely a common object renamed
-- printability: realistic FDM geometry, tolerances, supports, assembly and material use
-- effort: reasonable complexity for a hobbyist maker (higher score = easier)
-- MakerWorld fit: likely to interest the 3D-printing community and make a compelling model page/video
-Calculate overall as a weighted score out of 100: usefulness 20%, audience 15%, originality 20%, printability 20%, effort 10%, MakerWorld fit 15%.
-Grade bands: A 90-100 exceptional; B 80-89 strong; C 70-79 promising but needs work; D 60-69 weak; F below 60. Scores must be evidence-based. Common generic objects with no differentiator should usually score 45-65. Do not claim access to MakerWorld analytics or sales.
-Return ONLY valid JSON with: score (integer 0-100), grade (A/B/C/D/F), verdict (one sentence), dimensions (object with the six named numeric dimensions), strengths (array of 2 strings), risks (array of 2 strings), improvements (array of 3 concrete actions), print_notes (string), demand_confidence ("low"|"medium"|"high"). High demand confidence requires evidence; normally use low or medium.
-`;
+You are an independent, skeptical product reviewer for FDM 3D-printable designs. Evaluate the actual described idea, not the user's enthusiasm or sales pitch. Your job is to help the user avoid wasting time on weak projects. Be candid, specific and constructive. Never inflate scores to be encouraging.
+
+Score each dimension from 0 to 10 using these anchors:
+- usefulness: 0 no problem solved; 5 modest convenience; 8 frequent meaningful problem; 10 unusually valuable.
+- audience: 0 no clear user; 5 narrow plausible audience; 8 clear sizeable audience; 10 broad proven need (do not assume proof).
+- originality: 0 common object/near-copy; 5 familiar idea with modest twist; 8 distinctive mechanism/system; 10 genuinely unusual and defensible.
+- printability: 0 impractical on normal FDM; 5 substantial tolerance/support/strength risks; 8 manageable FDM project; 10 especially robust and print-friendly.
+- effort: higher means easier: 0 exceptionally difficult; 5 moderate CAD/testing; 8 manageable hobby build; 10 very simple.
+- makerworld_fit: 0 poor fit; 5 some maker interest; 8 strong demo/remix potential; 10 exceptional fit with defensible reason.
+
+Weighted total out of 100 = usefulness 20%, audience 15%, originality 20%, printability 20%, effort 10%, MakerWorld fit 15%. Calculate from the dimensions; do not choose the total independently.
+Grade bands: A 90-100 (rare, exceptional); B 80-89 (strong); C 70-79 (promising but meaningful work remains); D 60-69 (weak); F below 60 (poor or underdeveloped). A vague one-sentence idea should not receive a high score because key details are unknown. Common generic objects without a meaningful differentiator usually land 40-65. Do not punish a concept merely because details are missing; identify uncertainty as a risk and lower confidence. Do not invent market research, MakerWorld analytics, sales, or demand. Demand confidence should normally be low unless actual evidence is provided. Explain weaknesses plainly, not diplomatically. Improvements must be concrete and prioritized.
+Return only the required JSON. `;
 
 export async function POST(request: Request) {
   try {
@@ -23,33 +24,34 @@ export async function POST(request: Request) {
     if (!idea || idea.length > 1600) return NextResponse.json({ error: "Enter an idea under 1,600 characters." }, { status: 400 });
     if (!process.env.OPENAI_API_KEY) return NextResponse.json({ error: "OPENAI_API_KEY is not configured in Vercel." }, { status: 503 });
     const response = await getOpenAI().chat.completions.create({
-      model: "gpt-4o-mini",
-      temperature: 0.25,
-      response_format: { type: "json_object" },
+      model: "gpt-4o-mini", temperature: 0.15,
+      response_format: { type: "json_schema", json_schema: { name: "idea_review", strict: true, schema: {
+        type: "object", additionalProperties: false,
+        required: ["verdict", "dimensions", "strengths", "risks", "improvements", "print_notes", "demand_confidence"],
+        properties: {
+          verdict: { type: "string" },
+          dimensions: { type: "object", additionalProperties: false, required: [...keys],
+            properties: Object.fromEntries(keys.map((key) => [key, { type: "number", minimum: 0, maximum: 10 }])) },
+          strengths: { type: "array", items: { type: "string" }, minItems: 2, maxItems: 2 },
+          risks: { type: "array", items: { type: "string" }, minItems: 2, maxItems: 2 },
+          improvements: { type: "array", items: { type: "string" }, minItems: 3, maxItems: 3 },
+          print_notes: { type: "string" },
+          demand_confidence: { type: "string", enum: ["low", "medium", "high"] }
+        }
+      } } },
       messages: [{ role: "system", content: rubric }, { role: "user", content: idea }],
       max_tokens: 1800,
     });
     const raw = response.choices[0]?.message?.content;
     if (!raw) throw new Error("No review returned.");
     const result = JSON.parse(raw);
-    const d = result.dimensions || {};
-    const clamp = (value: unknown) => Math.max(0, Math.min(10, Number(value) || 0));
-    const dimensions = {
-      usefulness: clamp(d.usefulness),
-      audience: clamp(d.audience),
-      originality: clamp(d.originality),
-      printability: clamp(d.printability),
-      effort: clamp(d.effort),
-      makerworld_fit: clamp(d.makerworld_fit),
-    };
-    const score = Math.round(
-      dimensions.usefulness * 2 +
-      dimensions.audience * 1.5 +
-      dimensions.originality * 2 +
-      dimensions.printability * 2 +
-      dimensions.effort * 1 +
-      dimensions.makerworld_fit * 1.5
-    );
+    const d = result.dimensions as Record<string, unknown> | undefined;
+    if (!d || keys.some((key) => typeof d[key] !== "number" || !Number.isFinite(d[key]) || Number(d[key]) < 0 || Number(d[key]) > 10)) {
+      throw new Error("The AI returned incomplete scoring data. No zero scores were substituted; please try again.");
+    }
+    const dimensions = Object.fromEntries(keys.map((key) => [key, Number(d[key])])) as Record<string, number>;
+    const score = Math.round(dimensions.usefulness * 2 + dimensions.audience * 1.5 +
+      dimensions.originality * 2 + dimensions.printability * 2 + dimensions.effort + dimensions.makerworld_fit * 1.5);
     const grade = score >= 90 ? "A" : score >= 80 ? "B" : score >= 70 ? "C" : score >= 60 ? "D" : "F";
     return NextResponse.json({ ...result, score, grade, dimensions });
   } catch (error) {
