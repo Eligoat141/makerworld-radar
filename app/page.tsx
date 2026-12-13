@@ -1,246 +1,40 @@
 "use client";
-
 import { useEffect, useMemo, useState } from "react";
 
-type Stage = "Idea" | "Modeling" | "Test Printing" | "Published";
-type Build = { id: number; name: string; reason: string; stage: Stage };
-type Idea = { name: string; category: string; score: number; reason: string; effort: string };
-type LiveModel = { id?: string | number; title?: string; url?: string; cover?: string; likes?: number; downloads?: number; creator?: { name?: string; handle?: string } };
+type Idea = { title:string; category:string; concept:string; target_user:string; differentiator:string; effort:"Easy"|"Medium"|"Hard"; score:number; score_reason:string; build_steps:string[] };
+type Review = { score:number; grade:string; verdict:string; dimensions:Record<string,number>; strengths:string[]; risks:string[]; improvements:string[]; print_notes:string; demand_confidence:string };
+type Guide = { feasibility_note?:string; materials_and_parts?:string[]; design_plan?:{title:string;detail:string}[]; print_plan?:{title:string;detail:string}[]; test_and_refine?:string[]; likely_challenges?:string[] };
+type Build = {id:number;name:string;reason:string;stage:string};
+const stages=["Idea","Modeling","Test Printing","Published"];
 
-const stages: Stage[] = ["Idea", "Modeling", "Test Printing", "Published"];
-const starterIdeas: Idea[] = [
-  { name: "Modular desk cable clips", category: "Desk setup", score: 88, reason: "A small everyday problem with room for size and layout variations.", effort: "Easy" },
-  { name: "Custom-fit drawer dividers", category: "Home organization", score: 85, reason: "Useful, customizable, and easy to adapt to different spaces.", effort: "Easy" },
-  { name: "Print-in-place mechanical fidget", category: "Fidgets", score: 82, reason: "A satisfying demonstration can make the design easy to understand.", effort: "Medium" },
-  { name: "Stackable paint-bottle rack", category: "Workshop", score: 80, reason: "A practical storage solution with a clear audience.", effort: "Medium" },
-  { name: "Travel game-piece organizer", category: "Games", score: 77, reason: "Combines portability with a simple organization benefit.", effort: "Medium" },
-  { name: "Snap-together plant labels", category: "Garden", score: 74, reason: "A simple idea that could stand out through a clever attachment system.", effort: "Easy" },
-];
-
-const initialQueue: Build[] = [
-  { id: 1, name: "Mini desk organizer", reason: "Starter project", stage: "Modeling" },
-  { id: 2, name: "Print-in-place puzzle fidget", reason: "Starter project", stage: "Idea" },
-];
-
-export default function Home() {
-  const [tab, setTab] = useState("Radar");
-  const [theme, setTheme] = useState<"dark" | "light">("dark");
-  const [queue, setQueue] = useState<Build[]>(initialQueue);
-  const [ready, setReady] = useState(false);
-  const [idea, setIdea] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [feedback, setFeedback] = useState("");
-  const [message, setMessage] = useState("");
-  const [search, setSearch] = useState("");
-  const [category, setCategory] = useState("All");
-  const [liveModels, setLiveModels] = useState<LiveModel[]>([]);
-  const [radarLoading, setRadarLoading] = useState(false);
-  const [radarError, setRadarError] = useState("");
-  const [radarConnected, setRadarConnected] = useState(false);
-  const [radarFetchedAt, setRadarFetchedAt] = useState("");
-
-  useEffect(() => {
-    const savedTheme = window.localStorage.getItem("mw-theme");
-    if (savedTheme === "light" || savedTheme === "dark") setTheme(savedTheme);
-    try {
-      const savedQueue = window.localStorage.getItem("mw-build-queue");
-      if (savedQueue) setQueue(JSON.parse(savedQueue) as Build[]);
-    } catch { /* Keep the starter queue if saved data cannot be read. */ }
-    setReady(true);
-  }, []);
-
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    window.localStorage.setItem("mw-theme", theme);
-  }, [theme]);
-
-  useEffect(() => {
-    if (ready) window.localStorage.setItem("mw-build-queue", JSON.stringify(queue));
-  }, [queue, ready]);
-
-  const categories = useMemo(() => ["All", ...Array.from(new Set(starterIdeas.map((x) => x.category)))], []);
-  const filteredIdeas = useMemo(() => starterIdeas.filter((item) =>
-    (category === "All" || item.category === category) &&
-    (item.name + " " + item.reason + " " + item.category).toLowerCase().includes(search.toLowerCase())
-  ), [category, search]);
-  const counts = useMemo(() => stages.map((stage) => ({
-    stage, count: queue.filter((item) => item.stage === stage).length,
-  })), [queue]);
-  const published = queue.filter((x) => x.stage === "Published").length;
-
-  function addIdea(name: string, reason = "Added manually") {
-    const clean = name.trim();
-    if (!clean) return;
-    setQueue((current) => [{ id: Date.now(), name: clean, reason, stage: "Idea" }, ...current]);
-    setIdea("");
-    setMessage("Saved to your build queue. Your queue stays saved on this device.");
-    setFeedback("");
-  }
-
-  async function loadLiveRadar() {
-    setRadarLoading(true);
-    setRadarError("");
-    try {
-      const response = await fetch("/api/radar", { cache: "no-store" });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Live trend data is not available.");
-      setLiveModels(Array.isArray(data.models) ? data.models : []);
-      setRadarConnected(true);
-      setRadarFetchedAt(data.fetchedAt || "");
-    } catch (error) {
-      setRadarConnected(false);
-      setRadarError(error instanceof Error ? error.message : "Could not load live MakerWorld trends.");
-    } finally {
-      setRadarLoading(false);
-    }
-  }
-
-  async function gradeIdea() {
-    if (!idea.trim()) return;
-    setBusy(true);
-    setFeedback("");
-    setMessage("Reviewing printability, usefulness, audience, and ways to make it distinctive…");
-    try {
-      const response = await fetch("/api/grade", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ idea: idea.trim() }),
-      });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "The review could not be completed.");
-      setFeedback(data.feedback);
-      setMessage("Your AI review is ready.");
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "The AI review could not be completed. Check your OpenAI setup and try again.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  function moveItem(id: number, direction: 1 | -1) {
-    setQueue((current) => current.map((item) => {
-      if (item.id !== id) return item;
-      const index = stages.indexOf(item.stage);
-      return { ...item, stage: stages[Math.max(0, Math.min(stages.length - 1, index + direction))] };
-    }));
-  }
-
-  function removeItem(id: number) {
-    setQueue((current) => current.filter((item) => item.id !== id));
-  }
-
-  return (
-    <main className="app-shell">
-      <header className="topbar">
-        <a className="brand" href="#" onClick={(e) => { e.preventDefault(); setTab("Radar"); }}>
-          <span className="brand-mark">M</span>
-          <span><strong>MAKERWORLD</strong><small>RADAR STUDIO</small></span>
-        </a>
-        <div className="topbar-actions">
-          <span className="status-pill"><i /> Workspace ready</span>
-          <button className="theme-toggle" onClick={() => setTheme(theme === "dark" ? "light" : "dark")} aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"} title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}>
-            <span aria-hidden="true">{theme === "dark" ? "☀" : "☾"}</span><span>{theme === "dark" ? "Light mode" : "Dark mode"}</span>
-          </button>
-        </div>
-      </header>
-
-      <section className="hero">
-        <div className="hero-copy">
-          <div className="eyebrow"><span className="eyebrow-line" /> YOUR 3D PRINTING WORKSPACE</div>
-          <h1>Find the next idea<br /><span>worth making.</span></h1>
-          <p>Explore product opportunities, pressure-test your concepts with AI, and move your best designs from idea to published.</p>
-          <div className="hero-actions">
-            <button className="button button-primary" onClick={() => setTab("AI Idea Grader")}>Evaluate an idea <span>↗</span></button>
-            <button className="button button-secondary" onClick={() => setTab("Build Queue")}>Open build queue</button>
-          </div>
-        </div>
-        <div className="hero-art" aria-hidden="true">
-          <div className="orbit orbit-one" /><div className="orbit orbit-two" />
-          <div className="hero-core"><span>MW</span><small>IDEA<br />ENGINE</small></div>
-          <span className="orbit-dot dot-one" /><span className="orbit-dot dot-two" /><span className="orbit-dot dot-three" />
-          <div className="art-caption">THINK IT. DESIGN IT. PRINT IT.</div>
-        </div>
-      </section>
-
-      <nav className="main-nav" aria-label="Main navigation">
-        {[["Radar", "⌕"], ["AI Idea Grader", "✳"], ["Build Queue", "▤"]].map(([item, symbol]) => (
-          <button key={item} onClick={() => setTab(item)} className={tab === item ? "nav-item active" : "nav-item"}>
-            <span className="nav-symbol">{symbol}</span>{item}
-            {item === "Build Queue" && <span className="nav-count">{queue.length}</span>}
-          </button>
-        ))}
-      </nav>
-
-      {tab === "Radar" && <>
-        <section className="stats-grid">
-          <Stat label="Ideas to explore" value={String(starterIdeas.length).padStart(2, "0")} detail="Curated starter concepts" />
-          <Stat label="In your pipeline" value={String(queue.length).padStart(2, "0")} detail="Projects you're tracking" />
-          <Stat label="Published designs" value={String(published).padStart(2, "0")} detail="Completed in your queue" />
-          <Stat label="Trend connection" value={radarConnected ? "Connected" : "Not linked"} detail={radarConnected ? "Live trending feed loaded" : "Needs a data-provider key"} />
-        </section>
-
-        <section className="section-block">
-          <div className="section-heading">
-            <div><div className="eyebrow">DISCOVER</div><h2>Opportunity radar</h2><p>Explore live MakerWorld activity when connected, then use the AI grader to evaluate your own concepts.</p></div>
-            <button className="button button-secondary" onClick={loadLiveRadar} disabled={radarLoading}>{radarLoading ? "Checking…" : radarConnected ? "↻ Refresh live trends" : "Connect live trends"}</button>
-          </div>
-          {radarError && <div className="radar-setup"><b>Live trends aren't connected yet.</b><p>{radarError}</p><small>An adult can help set up the data-provider account and add its API key to Vercel as MAKERWORLD_DATA_API_KEY. Never paste the key into this website or chat.</small></div>}
-          {radarConnected && <div className="live-section"><div className="live-heading"><div><span className="live-dot" /> LIVE MAKERWORLD TRENDING FEED</div><small>{radarFetchedAt ? "Fetched " + new Date(radarFetchedAt).toLocaleString() : "Latest feed"}</small></div><div className="idea-grid">{liveModels.map((model) => <article className="idea-card live-card" key={String(model.id ?? model.url ?? model.title)}>{model.cover && <img className="model-cover" src={model.cover} alt="" loading="lazy" />}<div className="idea-card-top"><span className="category-label">MAKERWORLD TRENDING</span><span className="effort-tag">{model.creator?.name || model.creator?.handle || "Maker"}</span></div><h3>{model.title || "Untitled model"}</h3><div className="live-metrics"><span>♥ {Number(model.likes || 0).toLocaleString()} likes</span><span>↓ {Number(model.downloads || 0).toLocaleString()} downloads</span></div><div className="idea-card-bottom"><button onClick={() => addIdea(model.title || "MakerWorld model", "Saved from live MakerWorld trending feed")} className="text-action">Add to queue ＋</button>{model.url && <a className="text-action" href={model.url} target="_blank" rel="noreferrer">View model ↗</a>}</div></article>)}</div>{liveModels.length === 0 && <p className="disclaimer">The feed connected, but no models were returned.</p>}</div>}
-          <div className="filter-row">
-            <label className="search-box"><span>⌕</span><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search ideas, categories…" /></label>
-            <select className="category-select" value={category} onChange={(e) => setCategory(e.target.value)} aria-label="Filter by category">
-              {categories.map((item) => <option key={item}>{item}</option>)}
-            </select>
-          </div>
-          <div className="idea-grid">
-            {filteredIdeas.map((item) => <article className="idea-card" key={item.name}>
-              <div className="idea-card-top"><span className="category-label">{item.category}</span><span className="effort-tag">{item.effort} build</span></div>
-              <h3>{item.name}</h3><p>{item.reason}</p>
-              <div className="idea-card-bottom"><span className="score-label">EDITORIAL PROMPT <b>{item.score}</b></span><button onClick={() => { addIdea(item.name, "Saved from starter ideas"); setTab("Build Queue"); }} className="text-action">Add to queue <span>＋</span></button></div>
-            </article>)}
-            {filteredIdeas.length === 0 && <div className="empty-state">No ideas match that search. Try another keyword or choose All categories.</div>}
-          </div>
-          <div className="section-heading sample-heading"><div><div className="eyebrow">IDEA STARTERS</div><h2>Explore concepts</h2><p>Illustrative prompts for your next design. These are not popularity rankings.</p></div><span className="demo-tag">SAMPLE IDEAS</span></div>
-        </section>
-      </>}
-
-      {tab === "AI Idea Grader" && <section className="section-block grader-layout">
-        <div className="grader-intro"><div className="eyebrow">THINK BEFORE YOU PRINT</div><h2>Give your idea<br /><span>a reality check.</span></h2><p>Describe your 3D-printable concept. The AI will consider who needs it, whether it is practical to print, what makes it different, and how to improve it.</p>
-          <div className="criteria-list"><span>01 <b>Usefulness</b><small>Does it solve a real problem?</small></span><span>02 <b>Printability</b><small>Is it practical to make on an FDM printer?</small></span><span>03 <b>Originality</b><small>What could make it stand out?</small></span></div>
-        </div>
-        <div className="grader-panel">
-          <label className="field-label" htmlFor="idea-input">DESCRIBE YOUR DESIGN</label>
-          <textarea id="idea-input" value={idea} onChange={(e) => setIdea(e.target.value)} maxLength={1200} placeholder="Example: A compact, print-in-place fidget with interlocking moving parts, designed to print without supports…" />
-          <div className="field-meta"><span>Be specific about how it works and who it's for.</span><span>{idea.length}/1200</span></div>
-          <div className="grader-actions"><button className="button button-primary" disabled={busy || !idea.trim()} onClick={gradeIdea}>{busy ? "Reviewing…" : "✳  Review with AI"}</button><button className="button button-secondary" disabled={!idea.trim()} onClick={() => addIdea(idea)}>Save idea</button></div>
-          {message && <div className="feedback-status" aria-live="polite">{message}</div>}
-          {feedback && <div className="feedback-result"><div className="result-heading"><span>✳</span><b>YOUR IDEA REVIEW</b></div><p>{feedback}</p></div>}
-          <p className="privacy-note">AI feedback is guidance, not proof of demand. It does not use live MakerWorld sales or trend data.</p>
-        </div>
-      </section>}
-
-      {tab === "Build Queue" && <section className="section-block">
-        <div className="section-heading"><div><div className="eyebrow">MAKE PROGRESS</div><h2>Your build pipeline</h2><p>Keep every project moving. Your queue is saved in this browser on this device.</p></div><span className="pipeline-total">{queue.length} PROJECT{queue.length === 1 ? "" : "S"}</span></div>
-        <form onSubmit={(e) => { e.preventDefault(); addIdea(idea); }} className="add-form"><input value={idea} onChange={(e) => setIdea(e.target.value)} placeholder="Give your next project a name…" aria-label="New project name" /><button className="button button-primary" disabled={!idea.trim()}>＋ Add project</button></form>
-        <div className="pipeline-grid">
-          {counts.map(({ stage, count }, index) => <div className="pipeline-column" key={stage}>
-            <div className="pipeline-column-head"><div><span className="stage-number">0{index + 1}</span><h3>{stage}</h3></div><span className="stage-count">{count}</span></div>
-            <div className="pipeline-cards">{queue.filter((item) => item.stage === stage).map((item) => <article className="build-card" key={item.id}>
-              <div className="build-card-title">{item.name}</div><p>{item.reason}</p>
-              <div className="build-card-actions">{stage !== "Idea" && <button onClick={() => moveItem(item.id, -1)}>← Back</button>}{stage !== "Published" && <button className="next-action" onClick={() => moveItem(item.id, 1)}>Next stage →</button>}<button className="remove-action" onClick={() => removeItem(item.id)} aria-label={"Remove " + item.name}>×</button></div>
-            </article>)}
-              {count === 0 && <div className="column-empty">Nothing here yet</div>}
-            </div>
-          </div>)}
-        </div>
-        {message && <p className="queue-message" aria-live="polite">{message}</p>}
-      </section>}
-
-      <footer className="footer"><span>MAKERWORLD RADAR <i>•</i> BUILT FOR MAKERS</span><span>Ideas are the beginning. Making is the advantage.</span></footer>
-    </main>
-  );
+export default function Home(){
+ const [tab,setTab]=useState("Ideas"),[theme,setTheme]=useState<"dark"|"light">("dark"),[queue,setQueue]=useState<Build[]>([]),[ready,setReady]=useState(false);
+ const [focus,setFocus]=useState(""),[ideas,setIdeas]=useState<Idea[]>([]),[generating,setGenerating]=useState(false),[generatorError,setGeneratorError]=useState(""),[search,setSearch]=useState("");
+ const [selected,setSelected]=useState<Idea|null>(null),[guide,setGuide]=useState<Guide|null>(null),[guideLoading,setGuideLoading]=useState(false),[guideError,setGuideError]=useState("");
+ const [gradeInput,setGradeInput]=useState(""),[review,setReview]=useState<Review|null>(null),[grading,setGrading]=useState(false),[gradeError,setGradeError]=useState("");
+ useEffect(()=>{const t=localStorage.getItem("mw-theme");if(t==="light"||t==="dark")setTheme(t);try{const q=localStorage.getItem("mw-build-queue");if(q)setQueue(JSON.parse(q));}catch{}setReady(true);},[]);
+ useEffect(()=>{document.documentElement.dataset.theme=theme;localStorage.setItem("mw-theme",theme);},[theme]);
+ useEffect(()=>{if(ready)localStorage.setItem("mw-build-queue",JSON.stringify(queue));},[queue,ready]);
+ const filtered=useMemo(()=>ideas.filter(x=>(x.title+" "+x.category+" "+x.concept).toLowerCase().includes(search.toLowerCase())),[ideas,search]);
+ async function generate(){setGenerating(true);setGeneratorError("");setIdeas([]);try{const r=await fetch("/api/ideas",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({focus})});const d=await r.json();if(!r.ok)throw Error(d.error||"Generation failed.");setIdeas(d.ideas||[]);}catch(e){setGeneratorError(e instanceof Error?e.message:"Could not generate ideas.");}finally{setGenerating(false);}}
+ async function openIdea(x:Idea){setSelected(x);setGuide(null);setGuideError("");setGuideLoading(true);try{const r=await fetch("/api/build-guide",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({title:x.title,concept:x.concept,steps:x.build_steps})});const d=await r.json();if(!r.ok)throw Error(d.error||"Could not create guide.");setGuide(d);}catch(e){setGuideError(e instanceof Error?e.message:"Could not create guide.");}finally{setGuideLoading(false);}}
+ async function grade(){setGrading(true);setGradeError("");setReview(null);try{const r=await fetch("/api/grade",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({idea:gradeInput})});const d=await r.json();if(!r.ok)throw Error(d.error||"Evaluation failed.");setReview(d);}catch(e){setGradeError(e instanceof Error?e.message:"Evaluation failed.");}finally{setGrading(false);}}
+ function add(name:string,reason:string){setQueue(q=>[{id:Date.now(),name,reason,stage:"Idea"},...q]);setSelected(null);}
+ const counts=stages.map(s=>({stage:s,count:queue.filter(x=>x.stage===s).length}));
+ return <main className="studio-shell">
+ <header className="studio-header"><button className="studio-brand" onClick={()=>setTab("Ideas")}><span className="studio-logo">M</span><span><b>MAKERWORLD</b><small>RADAR STUDIO</small></span></button><nav className="studio-nav">{["Ideas","Evaluator","Build queue"].map(x=><button key={x} className={tab===x?"selected":""} onClick={()=>setTab(x)}>{x}{x==="Build queue"&&<span className="nav-count">{queue.length}</span>}</button>)}</nav><button className="mode-button" onClick={()=>setTheme(theme==="dark"?"light":"dark")}>{theme==="dark"?"Light":"Dark"} mode</button></header>
+ <section className="studio-intro"><div><span className="studio-kicker">A SMALLER, SMARTER MAKER WORKSPACE</span><h1>Find a good idea.<br/><em>Make it real.</em></h1></div><p>Discover practical 3D-print projects, pressure-test your concepts, and turn strong ideas into a build plan.</p></section>
+ {tab==="Ideas"&&<section className="studio-section"><div className="section-top"><div><span className="studio-kicker">01 / GENERATE</span><h2>Idea generator</h2><p>Six specific concepts scored for usefulness, originality and FDM buildability.</p></div></div><div className="generator-bar"><input value={focus} onChange={e=>setFocus(e.target.value)} onKeyDown={e=>{if(e.key==="Enter")generate();}} placeholder="Optional focus — e.g. print-in-place desk gadgets…"/><button className="solid-button" onClick={generate} disabled={generating}>{generating?"Generating…":"Generate ideas"}</button></div>{generatorError&&<p className="error-note">{generatorError}</p>}{generating&&<div className="loading-line">Finding specific, buildable opportunities…</div>}
+ {ideas.length>0&&<div className="section-top ideas-tools"><div><span className="studio-kicker">GENERATED FOR YOU</span><h2>Best opportunities</h2></div><input className="compact-search" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Filter ideas…"/></div>}
+ <div className="smart-idea-grid">{filtered.map((x,i)=><button className="smart-idea-card" key={x.title+i} onClick={()=>openIdea(x)}><div className="smart-card-meta"><span>{x.category}</span><b>{x.effort}</b></div><h3>{x.title}</h3><p>{x.concept}</p><div className="smart-card-foot"><span className="idea-score">{x.score}<small>/100</small></span><span>View build plan ↗</span></div><small className="score-reason">{x.score_reason}</small></button>)}</div>
+ {ideas.length===0&&!generating&&<div className="empty-generator"><div className="empty-mark">✳</div><b>Your next project starts here.</b><p>Generate six original concepts grounded in real FDM design constraints. Open any idea for its build guide.</p></div>}
+ <div className="live-trends-row"><div><span className="studio-kicker">TREND DATA</span><b>MakerWorld trends are context, not a promise of demand.</b><small>Generator uses a cached trend sample when available and never treats popularity as proof an idea will succeed.</small></div></div></section>}
+ {tab==="Evaluator"&&<section className="studio-section evaluator-layout"><div><span className="studio-kicker">02 / EVALUATE</span><h2>Idea evaluator</h2><p>A strict, practical score — not a feel-good grade. Six weighted criteria keep the score consistent and explainable.</p><div className="rubric-list">{[["20%","Usefulness"],["15%","Audience"],["20%","Originality"],["20%","FDM printability"],["10%","Build effort"],["15%","MakerWorld fit"]].map(a=><div key={a[1]}><b>{a[0]}</b><span>{a[1]}</span></div>)}</div></div><div className="evaluator-panel"><label htmlFor="grade-input">DESCRIBE YOUR IDEA</label><textarea id="grade-input" value={gradeInput} onChange={e=>setGradeInput(e.target.value)} maxLength={1600} placeholder="What does it do? Who is it for? How does it work? Mention moving parts or special features."/><div className="textarea-footer"><span>More detail makes the review more useful.</span><span>{gradeInput.length}/1600</span></div><button className="solid-button full-button" onClick={grade} disabled={grading||!gradeInput.trim()}>{grading?"Evaluating…":"Evaluate idea"}</button>{gradeError&&<p className="error-note">{gradeError}</p>}
+ {review&&<div className="review-card"><div className="review-score"><div><small>OVERALL SCORE</small><strong>{review.score}<span>/100</span></strong></div><b>{review.grade}</b></div><p className="review-verdict">{review.verdict}</p><div className="dimension-list">{Object.entries(review.dimensions||{}).map(([k,v])=><div key={k}><span>{k.replaceAll("_"," ")}</span><b>{v}/10</b><i><span style={{width:(Math.max(0,Math.min(10,v))*10)+"%"}}/></i></div>)}</div><div className="review-columns"><div><b>What works</b>{(review.strengths||[]).map((x,i)=><p key={i}>{x}</p>)}</div><div><b>Risks to solve</b>{(review.risks||[]).map((x,i)=><p key={i}>{x}</p>)}</div></div><b className="review-subhead">Best improvements</b><ol>{(review.improvements||[]).map((x,i)=><li key={i}>{x}</li>)}</ol><p className="print-note">{review.print_notes}</p><small className="confidence-note">Demand confidence: {review.demand_confidence}. AI assessment, not measured MakerWorld demand.</small></div>}</div></section>}
+ {tab==="Build queue"&&<section className="studio-section"><div className="section-top"><div><span className="studio-kicker">03 / BUILD</span><h2>Your build queue</h2><p>Move projects forward as you design, test and publish.</p></div><span className="queue-total">{queue.length} PROJECTS</span></div><div className="pipeline-grid">{counts.map(({stage,count})=><div className="pipeline-column" key={stage}><div className="pipeline-head"><b>{stage}</b><span>{count}</span></div>{queue.filter(x=>x.stage===stage).map(x=><article className="queue-card" key={x.id}><b>{x.name}</b><small>{x.reason}</small><div>{stage!=="Idea"&&<button onClick={()=>setQueue(q=>q.map(y=>y.id===x.id?{...y,stage:stages[Math.max(0,stages.indexOf(y.stage)-1)]}:y))}>Back</button>}{stage!=="Published"&&<button onClick={()=>setQueue(q=>q.map(y=>y.id===x.id?{...y,stage:stages[Math.min(3,stages.indexOf(y.stage)+1)]}:y))}>Next stage →</button>}<button onClick={()=>setQueue(q=>q.filter(y=>y.id!==x.id))}>Remove</button></div></article>)}</div>)}</div></section>}
+ <footer className="studio-footer"><span>MAKERWORLD RADAR STUDIO</span><span>Make useful things. Make them well.</span></footer>
+ {selected&&<div className="detail-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setSelected(null);}}><section className="detail-sheet" role="dialog" aria-modal="true" aria-label="Idea build guide"><div className="detail-header"><div><span className="studio-kicker">IDEA / BUILD GUIDE</span><h2>{selected.title}</h2></div><button onClick={()=>setSelected(null)} aria-label="Close">×</button></div><p className="detail-concept">{selected.concept}</p><div className="detail-facts"><span>{selected.category}</span><span>{selected.effort} build</span><span>{selected.score}/100 idea score</span></div><div className="guide-body">{guideLoading&&<div className="loading-line">Building your step-by-step plan…</div>}{guideError&&<p className="error-note">{guideError}</p>}{guide&&<><p className="guide-feasibility">{guide.feasibility_note}</p><GuideList title="What you'll need" items={guide.materials_and_parts||[]}/><GuideSteps title="Design it in Fusion 360" items={guide.design_plan||[]}/><GuideSteps title="Print setup" items={guide.print_plan||[]}/><GuideList title="Test and refine" items={guide.test_and_refine||[]}/><GuideList title="Things to watch" items={guide.likely_challenges||[]}/></>}</div><div className="detail-actions"><button className="solid-button" onClick={()=>add(selected.title,selected.concept)}>Add to build queue</button><button className="quiet-button" onClick={()=>{setGradeInput(selected.title+". "+selected.concept);setSelected(null);setTab("Evaluator");}}>Evaluate this idea</button></div></section></div>}
+ </main>;
 }
-
-function Stat({ label, value, detail }: { label: string; value: string; detail: string }) {
-  return <article className="stat-card"><span className="stat-label">{label}</span><strong>{value}</strong><small>{detail}</small></article>;
-}
+function GuideList({title,items}:{title:string;items:string[]}){return <div className="guide-group"><h3>{title}</h3><ul>{items.map((x,i)=><li key={i}>{x}</li>)}</ul></div>}
+function GuideSteps({title,items}:{title:string;items:{title:string;detail:string}[]}){return <div className="guide-group"><h3>{title}</h3><ol>{items.map((x,i)=><li key={i}><b>{x.title}</b><p>{x.detail}</p></li>)}</ol></div>}
